@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Best Game Water Is Fake — Three.js Shader Breakdown</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c8a96'/%3E%3Cpath d='M16 6c0 0-8 9.2-8 14.5a8 8 0 0 0 16 0C24 15.2 16 6 16 6z' fill='%23e8fbff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --panel-bg: rgba(250, 249, 246, 0.78);
+      --panel-border: rgba(30, 34, 38, 0.12);
+      --text: #1c2227;
+      --text-muted: #58646e;
+      --chip-bg: rgba(255, 255, 255, 0.65);
+      --chip-hover: rgba(255, 255, 255, 0.92);
+      --accent: #0c8a96;
+      --accent-strong: #066d77;
+      --accent-text: #ffffff;
+      --shadow: 0 10px 30px rgba(24, 28, 32, 0.14);
+    }
+
+    body.theme-dark {
+      --panel-bg: rgba(16, 24, 30, 0.76);
+      --panel-border: rgba(165, 224, 238, 0.16);
+      --text: #edf5f7;
+      --text-muted: #9ab3bd;
+      --chip-bg: rgba(255, 255, 255, 0.07);
+      --chip-hover: rgba(255, 255, 255, 0.14);
+      --accent: #21b8c6;
+      --accent-strong: #1798a4;
+      --accent-text: #061b1e;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background: #cfcbc4;
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+
+    /* Loading overlay */
+    #loader {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: #dcd9d2;
+      color: #1f2428;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+    }
+    #loader.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .loader-spinner {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid rgba(12, 138, 150, 0.22);
+      border-top-color: #0c8a96;
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Top-left title badge */
+    .brand-badge {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 20;
+      padding: 9px 14px;
+      border-radius: 14px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: var(--shadow);
+      pointer-events: none;
+    }
+    .brand-badge h1 {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+    .brand-badge p {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Viral video floating caption pill */
+    #caption-pill {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 18;
+      padding: 8px 18px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.94);
+      color: #16181a;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.16);
+      border: 1px solid rgba(0, 0, 0, 0.05);
+      pointer-events: none;
+      white-space: nowrap;
+      transition: opacity 0.25s ease, transform 0.25s ease, background 0.25s ease, color 0.25s ease;
+    }
+    body.theme-dark #caption-pill {
+      background: rgba(16, 26, 33, 0.88);
+      color: #f1f7fa;
+      border-color: rgba(140, 224, 240, 0.24);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+    }
+    #caption-pill.hidden {
+      opacity: 0;
+      transform: translateX(-50%) translateY(-8px);
+    }
+
+    /* Top-right toggle button */
+    #top-actions {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 25;
+      display: flex;
+      gap: 8px;
+    }
+    .icon-btn {
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: var(--shadow);
+      transition: all 0.16s ease;
+    }
+    .icon-btn:hover { background: var(--chip-hover); transform: translateY(-1px); }
+    .icon-btn.active {
+      background: var(--accent-strong);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    /* Collapsible Right Controls Drawer */
+    #controls-drawer {
+      position: fixed;
+      top: 64px;
+      right: 16px;
+      bottom: 84px;
+      width: 286px;
+      z-index: 24;
+      border-radius: 18px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transform: translateX(calc(100% + 26px));
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+    #controls-drawer.open {
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 16px;
+      border-bottom: 1px solid var(--panel-border);
+    }
+    .drawer-header h2 { font-size: 13px; font-weight: 800; }
+    .close-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      border: none;
+      background: var(--chip-bg);
+      color: var(--text);
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .section-title {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    .layer-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .layer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: var(--chip-bg);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s ease;
+    }
+    .layer-row:hover { background: var(--chip-hover); }
+    .layer-row input[type="checkbox"] {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+    .slider-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 8px;
+    }
+    .slider-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .slider-top span:last-child {
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .cam-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .mini-btn {
+      padding: 7px 6px;
+      border-radius: 9px;
+      border: 1px solid var(--panel-border);
+      background: var(--chip-bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .mini-btn:hover { background: var(--chip-hover); }
+
+    /* Bottom Floating 7-Stage Stepper Dock */
+    #bottom-dock {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 22;
+      max-width: calc(100vw - 20px);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 6px;
+      border-radius: 15px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: var(--shadow);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    #bottom-dock::-webkit-scrollbar { display: none; }
+    .tour-btn {
+      flex-shrink: 0;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: none;
+      background: var(--accent-strong);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .tour-btn:hover { background: var(--accent); transform: translateY(-1px); }
+    .tour-btn.playing { background: #e05a47; color: #fff; }
+    .dock-sep {
+      width: 1px;
+      height: 20px;
+      background: var(--panel-border);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+    .stage-btn {
+      flex-shrink: 0;
+      height: 32px;
+      padding: 0 8px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+    }
+    .stage-btn:hover { background: var(--chip-hover); }
+    .stage-btn.active {
+      background: var(--chip-hover);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .stage-num {
+      width: 17px;
+      height: 17px;
+      border-radius: 5px;
+      background: var(--chip-bg);
+      display: grid;
+      place-items: center;
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .stage-btn.active .stage-num {
+      background: var(--accent-strong);
+      color: #ffffff;
+    }
+
+    @media (max-width: 960px) {
+      .brand-badge { display: none; }
+      #caption-pill { font-size: 13.5px; top: 62px; padding: 6px 14px; }
+      .stage-btn .stage-label { display: none; }
+      #controls-drawer { width: min(286px, calc(100vw - 24px)); right: 12px; }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loader">
+    <div class="loader-spinner"></div>
+    <div style="font-size:13px;font-weight:700;">Menyiapkan Diorama Air 3D...</div>
+  </div>
+
+  <div id="canvas-container"></div>
+
+  <div class="brand-badge">
+    <h1>Fake Game Water — Three.js</h1>
+    <p>Drag untuk orbit · Scroll untuk zoom · Tombol 1–7 / Space / R</p>
+  </div>
+
+  <div id="caption-pill">
+    <span id="caption-text">no simulation</span>
+  </div>
+
+  <div id="top-actions">
+    <button id="btn-theme" class="icon-btn" title="Ganti Latar Studio">☾ Mode Gelap</button>
+    <button id="btn-controls-toggle" class="icon-btn" title="Buka Kontrol Shader">⚙ Controls</button>
+  </div>
+
+  <aside id="controls-drawer">
+    <div class="drawer-header">
+      <h2>Layer &amp; Shader Controls</h2>
+      <button id="btn-controls-close" class="close-btn" title="Tutup">×</button>
+    </div>
+    <div class="drawer-body">
+      <div>
+        <div class="section-title">Layer Shader</div>
+        <div class="layer-grid">
+          <label class="layer-row"><span>1. Quad Grid Mesh</span><input type="checkbox" id="lyr-grid" /></label>
+          <label class="layer-row"><span>2. Sliding Checkerboard</span><input type="checkbox" id="lyr-checker" /></label>
+          <label class="layer-row"><span>3. Depth Contour Map</span><input type="checkbox" id="lyr-depthviz" /></label>
+          <label class="layer-row"><span>4. Depth Water Color</span><input type="checkbox" id="lyr-watercolor" checked /></label>
+          <label class="layer-row"><span>5. Scrolling Flow Streaks</span><input type="checkbox" id="lyr-flow" checked /></label>
+          <label class="layer-row"><span>6. Cellular Foam</span><input type="checkbox" id="lyr-foam" checked /></label>
+          <label class="layer-row"><span>Normal Debug (Black Gloss)</span><input type="checkbox" id="lyr-normaldebug" /></label>
+          <label class="layer-row"><span>Ripple Rings Overlay</span><input type="checkbox" id="lyr-rippleviz" /></label>
+          <label class="layer-row"><span>7. Ripples &amp; Fresnel</span><input type="checkbox" id="lyr-ripples" checked /></label>
+          <label class="layer-row"><span>8. Voronoi Caustics</span><input type="checkbox" id="lyr-caustics" checked /></label>
+          <label class="layer-row"><span>Waterfall Mist</span><input type="checkbox" id="lyr-mist" checked /></label>
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Parameter Air</div>
+        <div class="slider-item">
+          <div class="slider-top"><span>Kecepatan Arus</span><span id="val-speed">1.00×</span></div>
+          <input type="range" id="sld-speed" min="0.2" max="2.4" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-top"><span>Kejernihan Air</span><span id="val-clarity">0.62</span></div>
+          <input type="range" id="sld-clarity" min="0.0" max="1.0" step="0.02" value="0.62" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-top"><span>Intensitas Foam</span><span id="val-foam">1.00</span></div>
+          <input type="range" id="sld-foam" min="0.0" max="1.8" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-top"><span>Intensitas Caustics</span><span id="val-caustics">1.00</span></div>
+          <input type="range" id="sld-caustics" min="0.0" max="2.0" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-top"><span>Kekuatan Ripples</span><span id="val-ripples">1.00</span></div>
+          <input type="range" id="sld-ripples" min="0.0" max="2.0" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-item">
+          <div class="slider-top"><span>Sudut Matahari</span><span id="val-sun">42°</span></div>
+          <input type="range" id="sld-sun" min="0" max="360" step="2" value="42" />
+        </div>
+      </div>
+
+      <div>
+        <div class="section-title">Preset Kamera</div>
+        <div class="cam-grid">
+          <button class="mini-btn" data-cam="hero">Hero</button>
+          <button class="mini-btn" data-cam="wf1">Air Terjun 1</button>
+          <button class="mini-btn" data-cam="wf2">Air Terjun 2</button>
+          <button class="mini-btn" data-cam="top">Atas</button>
+          <button class="mini-btn" data-cam="side">Samping</button>
+        </div>
+      </div>
+
+      <div>
+        <label class="layer-row"><span>Tampilkan Caption Video</span><input type="checkbox" id="chk-caption" checked /></label>
+      </div>
+    </div>
+  </aside>
+
+  <nav id="bottom-dock" aria-label="Breakdown Stages">
+    <button id="btn-tour" class="tour-btn">▶ Putar Breakdown</button>
+    <div class="dock-sep"></div>
+    <button class="stage-btn" data-stage="1"><span class="stage-num">1</span><span class="stage-label">Grid</span></button>
+    <button class="stage-btn" data-stage="2"><span class="stage-num">2</span><span class="stage-label">Sliding UV</span></button>
+    <button class="stage-btn" data-stage="3"><span class="stage-num">3</span><span class="stage-label">Depth</span></button>
+    <button class="stage-btn" data-stage="4"><span class="stage-num">4</span><span class="stage-label">Flow</span></button>
+    <button class="stage-btn" data-stage="5"><span class="stage-num">5</span><span class="stage-label">Foam</span></button>
+    <button class="stage-btn" data-stage="6"><span class="stage-num">6</span><span class="stage-label">Ripples</span></button>
+    <button class="stage-btn active" data-stage="7"><span class="stage-num">7</span><span class="stage-label">Final</span></button>
+  </nav>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
